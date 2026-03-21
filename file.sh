@@ -1,90 +1,75 @@
 #!/bin/bash
 # Filename: minikube-setup.sh
-# Purpose: Fully automated Minikube + kubectl setup on Ubuntu
-# Works without manual logout/login or extra steps
+# Fully automated Minikube + kubectl setup (No logout required)
 
 set -e
 
 echo "=============================="
 echo "1️⃣ Updating system..."
 sudo apt update -y
-sudo apt upgrade -y
 
 echo "=============================="
-echo "2️⃣ Installing required packages..."
+echo "2️⃣ Installing dependencies..."
 sudo apt install -y curl wget apt-transport-https ca-certificates software-properties-common conntrack
 
 echo "=============================="
 echo "3️⃣ Installing Docker..."
 if ! command -v docker &> /dev/null; then
-    echo "Docker not found, installing..."
-    curl -fsSL https://get.docker.com -o get-docker.sh
-    sudo sh get-docker.sh
+    curl -fsSL https://get.docker.com | sudo sh
 else
-    echo "Docker already installed. Skipping installation."
+    echo "Docker already installed"
 fi
 
 echo "=============================="
-echo "4️⃣ Starting and enabling Docker..."
-sudo systemctl start docker || true
-sudo systemctl enable docker || true
+echo "4️⃣ Starting Docker..."
+sudo systemctl enable docker
+sudo systemctl start docker
 
 echo "=============================="
-echo "5️⃣ Adding current user to docker group (apply immediately)..."
+echo "5️⃣ Fixing Docker permissions..."
 sudo usermod -aG docker $USER
-newgrp docker <<EONG
-echo "Docker group applied in current session."
 
-# Verify Docker access
-echo "Verifying Docker access..."
-docker ps || (echo "⚠️ Docker command failed. Rootless mode will be used."; true)
-EONG
+# Apply group immediately
+if ! groups $USER | grep -q docker; then
+    echo "Applying docker group without logout..."
+    exec sg docker "$0"
+fi
+
+echo "Docker group applied successfully"
 
 echo "=============================="
-echo "6️⃣ Installing Minikube..."
+echo "6️⃣ Verifying Docker..."
+docker ps
+
+echo "=============================="
+echo "7️⃣ Installing Minikube..."
 if ! command -v minikube &> /dev/null; then
     curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
     sudo install minikube-linux-amd64 /usr/local/bin/minikube
 fi
-minikube version || true
+minikube version
 
 echo "=============================="
-echo "7️⃣ Installing kubectl..."
+echo "8️⃣ Installing kubectl..."
 if ! command -v kubectl &> /dev/null; then
     curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
     sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
 fi
-kubectl version --client || true
+kubectl version --client
 
 echo "=============================="
-echo "8️⃣ Starting Minikube cluster..."
-# Check CPU/RAM resources
-TOTAL_MEM=$(free -m | awk '/^Mem:/{print $2}')
-CPU_COUNT=$(nproc)
-
-echo "Detected RAM: ${TOTAL_MEM}MB, CPUs: ${CPU_COUNT}"
+echo "9️⃣ Starting Minikube..."
 
 MEMORY=2048
 CPUS=2
 
-# Decide driver: Docker if accessible, else rootless
-if docker info &> /dev/null; then
-    DRIVER="docker"
-    echo "Using Docker driver..."
-    minikube start --driver=$DRIVER --memory="${MEMORY}mb" --cpus="${CPUS}" || true
-else
-    echo "Docker inaccessible. Using rootless driver..."
-    DRIVER="docker"
-    dockerd-rootless-setuptool.sh install || true
-    minikube start --driver=$DRIVER --memory="${MEMORY}mb" --cpus="${CPUS}" --force || true
-fi
+minikube start --driver=docker --memory=${MEMORY}mb --cpus=${CPUS}
 
 echo "=============================="
-echo "9️⃣ Verifying cluster..."
-minikube status || true
-kubectl get nodes || true
-kubectl get pods -A || true
+echo "🔟 Verifying cluster..."
+minikube status
+kubectl get nodes
+kubectl get pods -A
 
 echo "=============================="
-echo "✅ Minikube setup completed successfully!"
-echo "You can now use 'kubectl get nodes' and 'kubectl get pods -A' to verify."
+echo "✅ SUCCESS: Minikube is fully ready 🚀"
